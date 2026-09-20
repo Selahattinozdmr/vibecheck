@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/vibecheck/vibecheck/internal/scanner"
+	"github.com/Selahattinozdmr/vibecheck/internal/scanner"
 )
 
 type Format string

@@ -5,8 +5,8 @@ import (
 	"io"
 	"sort"
 
-	"github.com/vibecheck/vibecheck/internal/rules"
-	"github.com/vibecheck/vibecheck/internal/scanner"
+	"github.com/Selahattinozdmr/vibecheck/internal/rules"
+	"github.com/Selahattinozdmr/vibecheck/internal/scanner"
 )
 
 const (

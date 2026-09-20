@@ -9,7 +9,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	vibecheck "github.com/vibecheck/vibecheck"
+	vibecheck "github.com/Selahattinozdmr/vibecheck"
 )
 
 // LoadDefault compiles every rule bundled with the binary, embedded from

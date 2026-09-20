@@ -1,4 +1,4 @@
-module github.com/vibecheck/vibecheck
+module github.com/Selahattinozdmr/vibecheck
 
 go 1.27.1
 

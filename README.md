@@ -55,7 +55,7 @@ const supabase = createClient(
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/vibecheck/vibecheck/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Selahattinozdmr/vibecheck/main/install.sh | sh
 ```
 
 ```bash
@@ -63,7 +63,7 @@ brew install vibecheck/tap/vibecheck   # coming soon
 ```
 
 ```bash
-go install github.com/vibecheck/vibecheck/cmd/vibecheck@latest
+go install github.com/Selahattinozdmr/vibecheck/cmd/vibecheck@latest
 ```
 
 ## Quickstart
@@ -119,7 +119,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: vibecheck/vibecheck-action@v1
+      - uses: Selahattinozdmr/vibecheck/action@v1
 ```
 
 Three lines, and every PR gets a SARIF upload to the Security tab plus a

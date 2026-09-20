@@ -10,10 +10,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/vibecheck/vibecheck/internal/output"
-	"github.com/vibecheck/vibecheck/internal/rules"
-	"github.com/vibecheck/vibecheck/internal/scanner"
-	"github.com/vibecheck/vibecheck/internal/version"
+	"github.com/Selahattinozdmr/vibecheck/internal/output"
+	"github.com/Selahattinozdmr/vibecheck/internal/rules"
+	"github.com/Selahattinozdmr/vibecheck/internal/scanner"
+	"github.com/Selahattinozdmr/vibecheck/internal/version"
 )
 
 func main() {

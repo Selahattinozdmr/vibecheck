@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"io"
 
-	"github.com/vibecheck/vibecheck/internal/scanner"
+	"github.com/Selahattinozdmr/vibecheck/internal/scanner"
 )
 
 // jsonReport is the stable shape of `--format json` output. It's a distinct

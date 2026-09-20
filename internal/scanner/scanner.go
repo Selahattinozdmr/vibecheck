@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/vibecheck/vibecheck/internal/rules"
+	"github.com/Selahattinozdmr/vibecheck/internal/rules"
 )
 
 // Options configures one scan run.

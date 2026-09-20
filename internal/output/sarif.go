@@ -5,9 +5,9 @@ import (
 	"io"
 	"sort"
 
-	"github.com/vibecheck/vibecheck/internal/rules"
-	"github.com/vibecheck/vibecheck/internal/scanner"
-	"github.com/vibecheck/vibecheck/internal/version"
+	"github.com/Selahattinozdmr/vibecheck/internal/rules"
+	"github.com/Selahattinozdmr/vibecheck/internal/scanner"
+	"github.com/Selahattinozdmr/vibecheck/internal/version"
 )
 
 // SARIF 2.1.0, trimmed to the fields GitHub Code Scanning actually reads.
@@ -86,7 +86,7 @@ func writeSARIF(w io.Writer, result *scanner.Result) error {
 	run := sarifRun{
 		Tool: sarifTool{Driver: sarifDriver{
 			Name:           "vibecheck",
-			InformationURI: "https://github.com/vibecheck/vibecheck",
+			InformationURI: "https://github.com/Selahattinozdmr/vibecheck",
 			Version:        version.Version,
 		}},
 		Results: make([]sarifResult, 0, len(result.Findings)),
