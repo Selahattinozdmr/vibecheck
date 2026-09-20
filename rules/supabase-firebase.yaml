@@ -1,0 +1,51 @@
+# Control group 2: Supabase/Firebase service-role key leakage.
+#
+# This is vibecheck's main differentiator, so it gets the lowest
+# false-positive budget of any control group. The rule below demonstrates
+# the schema's `require_any` mechanism, which lets a plain regex rule stay
+# scoped to genuinely client-reachable code without a hand-written analyzer:
+# it only fires when the service-role usage regex matches *and* the same
+# file also shows a client-side signal ("use client", a NEXT_PUBLIC_ env
+# read, or a bundler/public path). Full implementation — including the
+# harder case of a service-role key correctly used in a server file but
+# re-exported into a client component from another file — is a structural
+# analyzer added during control group 2's build-out (see
+# internal/rules/analyzer.go).
+version: 1
+rules:
+  - id: supabase-service-role-key-in-client-code
+    description: "Supabase service_role key referenced in client-reachable code"
+    category: supabase-firebase
+    severity: critical
+    type: regex
+    regex: '(?i)service_role'
+    paths:
+      include:
+        - "**/*.ts"
+        - "**/*.tsx"
+        - "**/*.js"
+        - "**/*.jsx"
+      exclude:
+        - "**/node_modules/**"
+        - "**/*.test.*"
+        - "**/*.spec.*"
+    require_any:
+      - '(?m)^\s*[''"]use client[''"]'
+      - 'process\.env\.NEXT_PUBLIC_[A-Z0-9_]*SERVICE_ROLE'
+      - 'import\.meta\.env\.VITE_[A-Z0-9_]*SERVICE_ROLE'
+    why: >
+      The Supabase service_role key bypasses every Row Level Security policy
+      in your database. It is meant for trusted server code only — if it
+      ships to the browser (in a "use client" component, or via a
+      NEXT_PUBLIC_/VITE_ prefixed env var, both of which get bundled into
+      client JavaScript), anyone can open devtools and read or write any row
+      in any table.
+    fix: >
+      Move any code that uses the service_role key into a server-only file
+      (a Server Action, API route, or Route Handler with no "use client" at
+      the top), and read the key from a non-prefixed environment variable
+      (e.g. SUPABASE_SERVICE_ROLE_KEY, not NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY).
+      Rotate the key in your Supabase project settings if it was ever shipped
+      to a client bundle.
+    references:
+      - https://supabase.com/docs/guides/api/api-keys
