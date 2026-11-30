@@ -57,3 +57,25 @@ jobs:
         run: go build -o vibecheck ./cmd/vibecheck
       - name: scan the repo
         run: ./vibecheck scan . --fail-on any
+
+  action-smoke:
+    name: the GitHub Action installs and runs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Dogfood the composite action: this is the path users take, and a
+      # broken install step is invisible to the Go test suite.
+      - name: run vibecheck via ./action
+        id: scan
+        uses: ./action
+        with:
+          path: .
+          version: "1.0.0"
+          fail-on: never
+          upload-sarif: "false"
+
+      - name: assert the action reported a result
+        run: |
+          echo "findings: ${{ steps.scan.outputs.findings }}"
+          test -n "${{ steps.scan.outputs.sarif-file }}"
