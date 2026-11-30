@@ -1,0 +1,137 @@
+name: "vibecheck"
+description: "Static, offline security scan for vibe-coded apps. Uploads findings to the GitHub Security tab as SARIF."
+author: "Selahattinozdmr"
+
+branding:
+  icon: "shield"
+  color: "purple"
+
+inputs:
+  path:
+    description: "Directory or file to scan."
+    required: false
+    default: "."
+  version:
+    description: "vibecheck release to install, without the leading v (e.g. 1.0.0). Defaults to the latest release."
+    required: false
+    default: "latest"
+  severity:
+    description: "Minimum severity to report: critical, high, medium, low. Empty means all."
+    required: false
+    default: "low"
+  only:
+    description: "Comma-separated control groups to run exclusively, e.g. secrets,auth."
+    required: false
+    default: ""
+  skip:
+    description: "Comma-separated control groups to skip, e.g. upload,debug."
+    required: false
+    default: ""
+  upload-sarif:
+    description: "Upload the SARIF report to GitHub Code Scanning."
+    required: false
+    default: "true"
+  fail-on:
+    description: "Fail the job at this severity or above: never, any, critical, high, medium, low."
+    required: false
+    default: "never"
+
+outputs:
+  sarif-file:
+    description: "Path to the generated SARIF report."
+    value: ${{ steps.scan.outputs.sarif-file }}
+  findings:
+    description: "Number of findings reported."
+    value: ${{ steps.scan.outputs.findings }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install vibecheck
+      id: install
+      shell: bash
+      env:
+        VIBECHECK_VERSION_INPUT: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+
+        version="${VIBECHECK_VERSION_INPUT}"
+        if [ "${version}" = "latest" ] || [ -z "${version}" ]; then
+          version="$(curl -fsSL https://api.github.com/repos/Selahattinozdmr/vibecheck/releases/latest \
+            | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\{0,1\}\([^"]*\)".*/\1/p' | head -n1)"
+        fi
+        if [ -z "${version}" ]; then
+          echo "::error::could not resolve a vibecheck release; pin the 'version' input"
+          exit 1
+        fi
+        version="${version#v}"
+
+        os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+        arch="$(uname -m)"
+        case "${arch}" in
+          x86_64|amd64) arch="amd64" ;;
+          arm64|aarch64) arch="arm64" ;;
+          *) echo "::error::unsupported architecture ${arch}"; exit 1 ;;
+        esac
+
+        archive="vibecheck_${version}_${os}_${arch}.tar.gz"
+        base="https://github.com/Selahattinozdmr/vibecheck/releases/download/v${version}"
+
+        mkdir -p "${RUNNER_TEMP}/vibecheck"
+        curl -fsSL "${base}/${archive}" -o "${RUNNER_TEMP}/vibecheck/${archive}"
+        curl -fsSL "${base}/checksums.txt" -o "${RUNNER_TEMP}/vibecheck/checksums.txt" || true
+
+        if [ -s "${RUNNER_TEMP}/vibecheck/checksums.txt" ]; then
+          expected="$(grep " ${archive}$" "${RUNNER_TEMP}/vibecheck/checksums.txt" | awk '{print $1}')"
+          actual="$(sha256sum "${RUNNER_TEMP}/vibecheck/${archive}" | awk '{print $1}')"
+          if [ -n "${expected}" ] && [ "${expected}" != "${actual}" ]; then
+            echo "::error::checksum mismatch for ${archive}"
+            exit 1
+          fi
+        fi
+
+        tar -xzf "${RUNNER_TEMP}/vibecheck/${archive}" -C "${RUNNER_TEMP}/vibecheck"
+        echo "${RUNNER_TEMP}/vibecheck" >> "${GITHUB_PATH}"
+        "${RUNNER_TEMP}/vibecheck/vibecheck" --version
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        VIBECHECK_PATH: ${{ inputs.path }}
+        VIBECHECK_SEVERITY: ${{ inputs.severity }}
+        VIBECHECK_ONLY: ${{ inputs.only }}
+        VIBECHECK_SKIP: ${{ inputs.skip }}
+        VIBECHECK_FAIL_ON: ${{ inputs.fail-on }}
+        SARIF_FILE: ${{ runner.temp }}/vibecheck.sarif
+      run: |
+        set -euo pipefail
+
+        args=("scan" "${VIBECHECK_PATH}" --format sarif --output "${SARIF_FILE}" --fail-on "${VIBECHECK_FAIL_ON}")
+        [ -n "${VIBECHECK_SEVERITY}" ] && args+=(--severity "${VIBECHECK_SEVERITY}")
+        [ -n "${VIBECHECK_ONLY}" ] && args+=(--only "${VIBECHECK_ONLY}")
+        [ -n "${VIBECHECK_SKIP}" ] && args+=(--skip "${VIBECHECK_SKIP}")
+
+        echo "sarif-file=${SARIF_FILE}" >> "${GITHUB_OUTPUT}"
+
+        set +e
+        output="$(vibecheck "${args[@]}" 2>&1)"
+        status=$?
+        set -e
+        echo "${output}"
+
+        count="$(printf '%s' "${output}" | sed -n 's/^\([0-9]\+\) issue(s) written.*/\1/p' | head -n1)"
+        echo "findings=${count:-0}" >> "${GITHUB_OUTPUT}"
+
+        # Exit 1 from the scanner means "findings crossed --fail-on"; anything
+        # higher is a real error.
+        if [ "${status}" -gt 1 ]; then
+          exit "${status}"
+        fi
+
+    - name: Upload SARIF to the Security tab
+      if: ${{ inputs.upload-sarif == 'true' }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif-file }}
+        category: vibecheck

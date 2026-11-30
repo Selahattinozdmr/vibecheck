@@ -1,0 +1,84 @@
+# Control group 4: CORS misconfiguration.
+#
+# The dangerous combination is a wildcard (or request-reflected) origin plus
+# `credentials: true`: the browser will then send cookies to any site that
+# asks, which turns every logged-in user into a confused deputy. A bare
+# wildcard without credentials still leaks data from public endpoints, so it
+# gets its own, lower-severity rule.
+version: 1
+rules:
+  - id: cors-wildcard-with-credentials
+    description: "CORS allows any origin together with credentials"
+    category: cors
+    severity: high
+    type: regex
+    regex: '(?i)origin\s*:\s*(?:[''"]\*[''"]|true)'
+    require_any:
+      - '(?i)credentials\s*:\s*true'
+    paths:
+      exclude:
+        - "**/node_modules/**"
+        - "**/*.md"
+        - "**/*.test.*"
+        - "**/*.spec.*"
+    why: >
+      A wildcard origin combined with `credentials: true` tells the browser that any site
+      may make authenticated requests to you. Browsers mostly refuse to send
+      cookies in that exact case, which is why this often "works" in
+      development and then breaks — or gets "fixed" by reflecting the origin,
+      which is worse.
+    fix: >
+      Use an explicit allowlist and validate against it:
+      `origin: ['https://app.example.com']`. If you must reflect origins, keep
+      a server-side list and reject anything not on it — never echo
+      `req.headers.origin` blindly. Set `credentials: true` only for those
+      exact origins.
+    references:
+      - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Access-Control-Allow-Origin
+
+  - id: cors-reflects-request-origin
+    description: "CORS reflects the request Origin header"
+    category: cors
+    severity: high
+    type: regex
+    regex: '(?i)origin\s*:\s*(?:req\.headers\.origin|request\.headers\.get\(\s*[''"]origin[''"]\s*\)|req\.get\(\s*[''"]origin[''"]\s*\))'
+    require_any:
+      - '(?i)credentials\s*:\s*true'
+    paths:
+      exclude:
+        - "**/node_modules/**"
+        - "**/*.md"
+        - "**/*.test.*"
+        - "**/*.spec.*"
+    why: >
+      Reflecting whatever origin the request asked with, while allowing
+      credentials, means any website can make authenticated calls as your
+      user and read the response. It looks like a fix for the wildcard
+      problem but it is the same vulnerability with extra steps.
+    fix: >
+      Compare the incoming origin against a fixed allowlist and return only an
+      allowlisted value (or no CORS header at all). Never pass the request
+      origin straight through to `Access-Control-Allow-Origin`.
+    references:
+      - https://portswigger.net/web-security/cors
+
+  - id: access-control-allow-origin-wildcard
+    description: "Access-Control-Allow-Origin set to *"
+    category: cors
+    severity: medium
+    type: regex
+    regex: '(?i)access-control-allow-origin[''"]?\s*[,:]\s*[''"]?\*'
+    paths:
+      exclude:
+        - "**/node_modules/**"
+        - "**/*.md"
+    why: >
+      A wildcard `Access-Control-Allow-Origin` lets any website read the
+      response from a browser. That is fine for a public, read-only API and
+      wrong for anything user-specific.
+    fix: >
+      Send a specific origin, or drop the header entirely for endpoints that
+      return per-user data. If this is a public API, add
+      `Vary: Origin` and keep credentials off.
+    references:
+      - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Access-Control-Allow-Origin

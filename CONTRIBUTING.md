@@ -71,9 +71,13 @@ produces exactly one finding per matching file:
 ### `type: structural` — when a regex genuinely isn't enough
 
 Some findings need more than one file, or need to reason about code
-structure rather than text (control group 3's "this route writes to the DB
-but has no auth check" is the canonical example — "no auth check" can't be
-expressed as a regex). For these:
+structure rather than text. The canonical example is "a `service_role` key is
+created in a server file and re-exported into a client component three imports
+away" — no single-file regex can see that. Most "no auth check" cases do *not*
+need this: `require_none` already handles "this file defines a write route and
+mentions no auth call anywhere", which is how control group 3 works today.
+
+For genuinely cross-file checks:
 
 1. Add the YAML entry with `type: structural` and no `regex` — it still
    needs `id`/`description`/`category`/`severity`/`why`/`fix` so output stays
@@ -99,25 +103,39 @@ expressed as a regex). For these:
 | `auth` | 3 — missing auth checks |
 | `cors` | 4 — CORS misconfiguration |
 | `debug` | 5 — debug/admin exposure |
-| `deps` | 6 — vulnerable dependencies (OSV.dev) |
+| `deps` | 6 — vulnerable dependencies (planned; no rules yet, needs network) |
 | `weak-secret` | 7 — weak/default secrets |
 | `upload` | 8 — unrestricted file upload |
 
 ## Testing a rule
 
+Before anything else, confirm the rule loads and fires the way you expect:
+
 ```bash
 go run ./cmd/vibecheck scan ./path/to/a/project/with/the/pattern
+go run ./cmd/vibecheck rules list | grep your-rule-id
 ```
 
-Add both a case that *should* fire and a plausible false-positive case
-(e.g. a `.env.example` with placeholder values) to a fixtures directory once
-`internal/rules/*_test.go` exists for that control group — matching the
-existing test file's pattern is expected as the suite grows.
+Then add tests. The suite already covers the schema end to end:
+
+- `internal/rules/loader_test.go` compiles every shipped rule, so a broken
+  regex or a missing `why`/`fix` fails `go test ./...` even without a test of
+  your own.
+- `internal/scanner/scanner_test.go` builds a small fixture project in a temp
+  directory and asserts which rule IDs fire. Add a file to that fixture that
+  contains your pattern, plus a plausible false positive (an `.env.example`
+  with placeholders, a server-only file that legitimately uses the key, a
+  README that quotes the pattern).
+- `internal/rules/engine_test.go` is the place for engine behaviour
+  (`require_any`, `require_none`, entropy thresholds, path filters).
+
+A rule PR without at least one positive and one negative case will be sent
+back. That is the whole quality bar, and it is what keeps a linter usable.
 
 ## Scope — please read before proposing a feature
 
-vibecheck is deliberately 100% static and offline, with exactly one
-exception (a read-only OSV.dev query for dependency CVEs). This is not
+vibecheck is deliberately 100% static and fully offline: it reads files and
+prints findings, and makes no network calls at all. This is not
 "phase 1 of a bigger dynamic scanner" — it's the whole design. PRs adding any
 of the following will be declined regardless of how well-implemented they
 are:
@@ -125,7 +143,7 @@ are:
 - Network requests to the scanned application (dynamic scanning, exploit
   execution, fuzzing)
 - Sandbox/container orchestration
-- Calls to any third-party service other than OSV.dev
+- Calls to any third-party service, including vulnerability databases
 - A rule so broad it turns into a general-purpose linter — every rule needs a
   concrete `why`/`fix` a non-security engineer can act on, and a real
   false-positive budget in mind. Prefer fewer, higher-confidence rules per
@@ -133,8 +151,10 @@ are:
 
 ## PR checklist
 
-- [ ] `go build ./... && go vet ./...` pass
+- [ ] `go build ./... && go vet ./... && go test ./...` pass
+- [ ] `gofmt -l .` is empty
 - [ ] New rule includes `why` and `fix` in plain, non-jargon language
 - [ ] Regex uses `(?m)` where you rely on `^`/`$` per-line
+- [ ] You added a positive and a negative case to the scanner fixture
 - [ ] You tried the rule against at least one real-looking false positive
 - [ ] `severity` reflects actual impact if exploited, not "how easy to detect"

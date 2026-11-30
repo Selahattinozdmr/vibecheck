@@ -1,16 +1,15 @@
-# Control group 2: Supabase/Firebase service-role key leakage.
+# Control group 2: Supabase/Firebase key exposure.
 #
 # This is vibecheck's main differentiator, so it gets the lowest
-# false-positive budget of any control group. The rule below demonstrates
-# the schema's `require_any` mechanism, which lets a plain regex rule stay
-# scoped to genuinely client-reachable code without a hand-written analyzer:
-# it only fires when the service-role usage regex matches *and* the same
-# file also shows a client-side signal ("use client", a NEXT_PUBLIC_ env
-# read, or a bundler/public path). Full implementation — including the
-# harder case of a service-role key correctly used in a server file but
-# re-exported into a client component from another file — is a structural
-# analyzer added during control group 2's build-out (see
-# internal/rules/analyzer.go).
+# false-positive budget of any control group. Two different mistakes are
+# covered: a server-only key used in client-reachable code (the classic
+# "service_role in a 'use client' component" bug), and rules files that are
+# wide open to the internet.
+#
+# `require_any` lets a plain regex rule stay scoped to genuinely
+# client-reachable code: it only fires when the key regex matches *and* the
+# same file also shows a client-side signal ("use client", a NEXT_PUBLIC_ env
+# read, or a bundler/public path).
 version: 1
 rules:
   - id: supabase-service-role-key-in-client-code
@@ -25,6 +24,8 @@ rules:
         - "**/*.tsx"
         - "**/*.js"
         - "**/*.jsx"
+        - "**/*.svelte"
+        - "**/*.vue"
       exclude:
         - "**/node_modules/**"
         - "**/*.test.*"
@@ -44,8 +45,89 @@ rules:
       Move any code that uses the service_role key into a server-only file
       (a Server Action, API route, or Route Handler with no "use client" at
       the top), and read the key from a non-prefixed environment variable
-      (e.g. SUPABASE_SERVICE_ROLE_KEY, not NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY).
+      (e.g. SUPABASE_SERVICE_ROLE_KEY — with no NEXT_PUBLIC_ prefix).
       Rotate the key in your Supabase project settings if it was ever shipped
       to a client bundle.
     references:
       - https://supabase.com/docs/guides/api/api-keys
+
+  - id: supabase-secret-key-hardcoded
+    description: "Supabase secret key (sb_secret_…) hardcoded in source"
+    category: supabase-firebase
+    severity: critical
+    type: regex
+    regex: '\bsb_secret_[A-Za-z0-9_-]{20,}\b'
+    paths:
+      exclude:
+        - "**/*.md"
+    why: >
+      sb_secret_ keys are Supabase's new server-side keys and replace the old
+      service_role JWT. A literal one in source is in git history and in every
+      clone, which is equivalent to publishing your database.
+    fix: >
+      Revoke the key in Supabase (Project Settings > API keys), then read the
+      replacement from a server-only environment variable. Add the file that
+      held it to .gitignore and remove it from history.
+    references:
+      - https://supabase.com/docs/guides/api/api-keys
+
+  - id: next-public-server-secret
+    description: "Server-only secret exposed through a NEXT_PUBLIC_ variable"
+    category: supabase-firebase
+    severity: high
+    type: regex
+    regex: 'NEXT_PUBLIC_[A-Z0-9_]*(?:SECRET|SERVICE_ROLE|PRIVATE_KEY|ADMIN_KEY|ACCESS_TOKEN)'
+    paths:
+      exclude:
+        - "**/*.md"
+        - "**/node_modules/**"
+    why: >
+      Next.js inlines every NEXT_PUBLIC_ variable into the JavaScript it ships
+      to browsers at build time. The name says "public" because it is: this
+      value is readable by anyone who opens devtools, no exploit required.
+    fix: >
+      Rename the variable to drop the NEXT_PUBLIC_ prefix, read it in a server
+      component, Server Action, or route handler, and rotate the secret since
+      the old value is in every bundle you have deployed.
+    references:
+      - https://nextjs.org/docs/app/guides/environment-variables
+
+  - id: firestore-rules-open
+    description: "Firestore rules allow public read/write"
+    category: supabase-firebase
+    severity: critical
+    type: regex
+    regex: '(?m)allow\s+(?:read|write|read\s*,\s*write|write\s*,\s*read)\s*:\s*if\s+true\b'
+    paths:
+      include:
+        - "**/firestore.rules"
+    why: >
+      `allow read, write: if true` makes the whole collection readable and
+      writable by anyone with your project ID, which is public by design.
+      This is the single most common Firebase data leak.
+    fix: >
+      Require an authenticated user in every rule, e.g.
+      `allow read, write: if request.auth != null && request.auth.uid == userId;`
+      and deploy with `firebase deploy --only firestore:rules`.
+    references:
+      - https://firebase.google.com/docs/rules/rules-language
+
+  - id: storage-rules-open
+    description: "Firebase Storage rules allow public read/write"
+    category: supabase-firebase
+    severity: critical
+    type: regex
+    regex: '(?m)allow\s+(?:read|write|read\s*,\s*write|write\s*,\s*read)\s*:\s*if\s+true\b'
+    paths:
+      include:
+        - "**/storage.rules"
+    why: >
+      Open Storage rules let anyone upload files to your bucket and read every
+      file in it — including other users' uploads, if paths are not separated
+      per user.
+    fix: >
+      Gate writes on `request.auth != null`, scope paths by user id
+      (`match /users/{userId}/{file} { allow read, write: if request.auth.uid == userId; }`),
+      and set a size/content-type limit in the rule.
+    references:
+      - https://firebase.google.com/docs/rules/rules-language

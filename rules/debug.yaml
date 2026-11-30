@@ -1,0 +1,120 @@
+# Control group 5: debug and admin surface left switched on.
+#
+# Development conveniences that are harmless on a laptop and disastrous in
+# production: framework debug mode (full stack traces and settings in the
+# response), source maps shipped to the browser, GraphQL introspection on a
+# public schema, and debug routes committed to the API.
+version: 1
+rules:
+  - id: django-debug-true
+    description: "Django DEBUG = True in settings"
+    category: debug
+    severity: high
+    type: regex
+    regex: '(?m)^\s*DEBUG\s*=\s*True\b'
+    paths:
+      include:
+        - "**/*.py"
+      exclude:
+        - "**/node_modules/**"
+        - "**/.venv/**"
+        - "**/venv/**"
+    why: >
+      With DEBUG on, Django returns a full traceback page to anonymous
+      visitors: file paths, settings, SQL, and the values of local variables —
+      often including secrets. It also disables the ALLOWED_HOSTS check and
+      serves static files itself.
+    fix: >
+      Read it from the environment: `DEBUG = os.environ.get('DJANGO_DEBUG') == '1'`,
+      and default to False. Set `DJANGO_DEBUG=1` only in your local .env.
+    references:
+      - https://docs.djangoproject.com/en/stable/ref/settings/#debug
+
+  - id: flask-debug-true
+    description: "Flask app running with debug=True"
+    category: debug
+    severity: high
+    type: regex
+    regex: '\bapp\s*\.\s*run\s*\([^)]*debug\s*=\s*True'
+    paths:
+      include:
+        - "**/*.py"
+    why: >
+      Flask's debugger exposes an interactive Python console in the browser
+      when an error is triggered. On a reachable host that is remote code
+      execution for anyone who can send a request.
+    fix: >
+      Run with a real WSGI server (gunicorn, uvicorn) and set debug from an
+      environment variable that is off by default:
+      `app.run(debug=os.environ.get('FLASK_DEBUG') == '1')`.
+    references:
+      - https://flask.palletsprojects.com/en/stable/debugging/
+
+  - id: nextjs-production-source-maps
+    description: "Next.js ships browser source maps in production"
+    category: debug
+    severity: medium
+    type: regex
+    regex: 'productionBrowserSourceMaps\s*:\s*true'
+    paths:
+      include:
+        - "**/next.config.*"
+    why: >
+      Source maps reconstruct your original TypeScript, comments, and module
+      structure from the deployed bundle. Useful for error tracking, but it
+      also hands an attacker a readable map of your app, including any
+      hardcoded internal URLs.
+    fix: >
+      Remove the flag and upload source maps to your error tracker instead
+      (or gate it behind an environment variable). Sentry's Next.js plugin
+      does this without shipping the maps publicly.
+    references:
+      - https://nextjs.org/docs/app/api-reference/config/next-config-js/productionBrowserSourceMaps
+
+  - id: graphql-introspection-enabled
+    description: "GraphQL introspection enabled unconditionally"
+    category: debug
+    severity: medium
+    type: regex
+    regex: '\bintrospection\s*:\s*true'
+    paths:
+      exclude:
+        - "**/node_modules/**"
+        - "**/*.md"
+        - "**/*.test.*"
+    why: >
+      Introspection lets anyone download your full schema — every type, field,
+      mutation, and deprecated resolver. That is a complete map of the API
+      surface for an attacker, including endpoints you thought were hidden.
+    fix: >
+      Gate it: `introspection: process.env.NODE_ENV !== 'production'`, and
+      disable it outright on public endpoints. Authenticated introspection for
+      internal tools is fine.
+    references:
+      - https://graphql.org/learn/introspection/
+
+  - id: debug-route-committed
+    description: "Debug or test route committed to the API"
+    category: debug
+    severity: medium
+    type: path
+    paths:
+      include:
+        - "**/api/debug/**"
+        - "**/api/_debug/**"
+        - "**/api/dev/**"
+        - "**/api/test/**"
+        - "**/pages/api/debug.*"
+        - "**/app/api/debug/**"
+      exclude:
+        - "**/node_modules/**"
+        - "**/*.test.*"
+        - "**/*.spec.*"
+    why: >
+      Debug endpoints tend to dump environment variables, echo request
+      bodies, or skip auth because "nobody knows the URL". URLs leak through
+      logs, error reports, client bundles, and crawlers.
+    fix: >
+      Delete the route before merging, or guard it with an auth check plus
+      `if (process.env.NODE_ENV === 'production') return 404`. A debug route
+      that exists in production is a backdoor you wrote yourself.

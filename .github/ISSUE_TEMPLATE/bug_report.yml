@@ -1,0 +1,43 @@
+name: Bug report
+description: Something crashed, or a rule fired on code that is actually fine
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. If this is a **false positive**, the rule ID and
+        the snippet are the two things that let a fix land quickly.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: The command you ran, the output, and what you expected instead.
+      render: console
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: vibecheck version
+      description: Output of `vibecheck --version`.
+      placeholder: v1.0.0
+    validations:
+      required: true
+  - type: input
+    id: rule
+    attributes:
+      label: Rule ID (false positives only)
+      placeholder: supabase-service-role-key-in-client-code
+  - type: textarea
+    id: snippet
+    attributes:
+      label: Minimal snippet that reproduces it
+      description: |
+        Redact real secrets — replace them with a fake value of the same shape.
+        If the repo is public, a link is even better.
+      render: text
+  - type: input
+    id: os
+    attributes:
+      label: OS and architecture
+      placeholder: macOS 15, arm64

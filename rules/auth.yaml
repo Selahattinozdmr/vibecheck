@@ -1,0 +1,126 @@
+# Control group 3: missing authentication on write endpoints.
+#
+# These are heuristics, not proofs. Each rule checks that a file *defines* a
+# write endpoint and then applies `require_none` against the whole file: if
+# none of the known auth calls appear anywhere in it, the route is worth a
+# human look. That deliberately errs toward flagging — a `high` finding you
+# dismiss in five seconds is cheaper than an unauthenticated `DELETE`.
+#
+# When you add a framework, add its auth idiom to the `require_none` list of
+# the matching rule so the rule keeps working there.
+version: 1
+rules:
+  - id: nextjs-route-no-auth-check
+    description: "Next.js route handler writes data with no auth check in the file"
+    category: auth
+    severity: high
+    type: regex
+    regex: '(?m)^\s*export\s+(?:async\s+)?function\s+(?:GET|POST|PUT|PATCH|DELETE)\s*\('
+    paths:
+      include:
+        - "**/app/api/**/route.ts"
+        - "**/app/api/**/route.js"
+        - "**/pages/api/**/*.ts"
+        - "**/pages/api/**/*.js"
+      exclude:
+        - "**/node_modules/**"
+        - "**/*.test.*"
+        - "**/*.spec.*"
+    require_none:
+      - 'getServerSession\s*\('
+      - '\bauth\s*\(\s*\)'
+      - 'getUser\s*\('
+      - 'currentUser\s*\('
+      - 'getToken\s*\('
+      - 'verifyIdToken\s*\('
+      - 'verifyToken\s*\('
+      - 'requireAuth'
+      - 'requireUser'
+      - 'ensureAuth'
+      - 'session\s*\?\.\s*user'
+      - 'clerkMiddleware'
+      - 'authMiddleware'
+      - 'jwt\.verify\s*\('
+    why: >
+      This file exports a route handler but contains no recognised
+      authentication call: no session lookup, no token verification, no
+      middleware. If the route touches user data or writes to the database,
+      anyone who can guess the URL can call it.
+    fix: >
+      Check the session or token at the top of the handler and return 401
+      before doing any work, e.g.
+      `const session = await auth(); if (!session?.user) return new Response('Unauthorized', { status: 401 })`.
+      Better: enforce it in `middleware.ts` so every route inherits it. If the
+      route is genuinely public, add a comment saying so.
+    references:
+      - https://nextjs.org/docs/app/building-your-application/authentication
+
+  - id: express-write-route-no-auth-check
+    description: "Express write route with no auth middleware on the file"
+    category: auth
+    severity: high
+    type: regex
+    regex: '\bapp\s*\.\s*(?:post|put|patch|delete)\s*\('
+    paths:
+      include:
+        - "**/*.js"
+        - "**/*.ts"
+        - "**/*.mjs"
+        - "**/*.cjs"
+      exclude:
+        - "**/node_modules/**"
+        - "**/dist/**"
+        - "**/*.test.*"
+        - "**/*.spec.*"
+        - "**/*.config.*"
+    require_none:
+      - 'passport\.authenticate\s*\('
+      - 'requireAuth'
+      - 'isAuthenticated'
+      - 'ensureLoggedIn'
+      - 'verifyToken\s*\('
+      - 'jwt\.verify\s*\('
+      - 'req\.session\.userId'
+      - 'req\.user\b'
+      - 'authMiddleware'
+      - 'protect\b'
+    why: >
+      This file registers an Express route that writes (POST/PUT/PATCH/DELETE)
+      but never references any auth middleware. Express applies middleware
+      per route, so one route that forgot `requireAuth` is enough to expose the
+      write.
+    fix: >
+      Attach the middleware explicitly on every write route —
+      `app.delete('/api/items/:id', requireAuth, handler)` — or mount a router
+      behind it: `app.use('/api', requireAuth, apiRouter)`. Confirm with a
+      request that has no cookie or Authorization header that you get 401,
+      not 200.
+    references:
+      - https://expressjs.com/en/guide/using-middleware.html
+
+  - id: jwt-decoded-without-verification
+    description: "JWT decoded without signature verification"
+    category: auth
+    severity: high
+    type: regex
+    regex: '\bjwt\s*\.\s*decode\s*\('
+    require_none:
+      - 'jwt\s*\.\s*verify\s*\('
+      - 'jwtVerify\s*\('
+      - 'verifySignature'
+    paths:
+      exclude:
+        - "**/node_modules/**"
+        - "**/*.test.*"
+        - "**/*.spec.*"
+    why: >
+      `jwt.decode()` only base64-decodes the payload; it does not check the
+      signature. Anyone can craft a token with `{"role":"admin"}` and it will
+      decode happily. This is authentication bypass with a text editor.
+    fix: >
+      Replace it with `jwt.verify(token, secret)` (or `jwksClient` +
+      `jwt.verify` for asymmetric keys) and branch on the verified result.
+      `decode` is only acceptable for reading a public, untrusted claim like
+      an issuer name before verification.
+    references:
+      - https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html

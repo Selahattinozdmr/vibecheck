@@ -2,55 +2,37 @@
 
 **A static, offline security scanner for apps built with AI coding tools.**
 
+[![ci](https://github.com/Selahattinozdmr/vibecheck/actions/workflows/ci.yml/badge.svg)](https://github.com/Selahattinozdmr/vibecheck/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/Selahattinozdmr/vibecheck)](https://github.com/Selahattinozdmr/vibecheck/releases)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![rules](https://img.shields.io/badge/rules-41-informational)](RULES.md)
+
 Cursor, Lovable, v0, Replit Agent, and bolt.new can ship a working app in an
 afternoon — but "working" and "not leaking your database to the entire
 internet" are different bars. vibecheck checks for the mistakes that keep
-showing up in AI-generated Next.js/Supabase/Stripe apps: service-role keys
-shipped to the browser, API routes with no auth check, wildcard CORS,
-committed `.env` files, and known-vulnerable dependencies.
+showing up in AI-generated Next.js/Supabase/Stripe apps: `service_role` keys
+shipped to the browser, write routes with no auth check, wildcard CORS,
+committed `.env` files, and `DEBUG = True` in production.
 
-It runs as a single binary, entirely offline (one exception: a read-only
-query to the public [OSV.dev](https://osv.dev) vulnerability database, if you
-don't pass `--skip deps`). No network requests to your app, no exploits, no
-containers spun up — it reads your source code and tells you what's wrong in
-plain language.
+It is a single binary that reads your source code and tells you what is wrong
+in plain language. No containers, no exploits, no network calls — not even a
+telemetry ping.
 
-> **Status:** early scaffold. The rule engine, CLI, and output formats work;
-> the full rule set is being built out control-group by control-group (see
-> [Roadmap](#roadmap)). Contributions welcome — see
-> [CONTRIBUTING.md](CONTRIBUTING.md).
+## Demo
 
-## Before / after
-
-```tsx
-// app/dashboard/page.tsx
-"use client";
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY  // 🚨 shipped to every browser
-);
+```console
+$ vibecheck scan . --short
+.env:1                     [CRITICAL]  stripe-live-secret-key                       Stripe live secret key found in source
+.env:1                     [HIGH]      committed-env-file                            A .env file is tracked in the repo
+app/api/orders/route.ts:1  [HIGH]      nextjs-route-no-auth-check                    Next.js route handler writes data with no auth check in the file
+app/dashboard/page.tsx:7   [CRITICAL]  supabase-service-role-key-in-client-code      Supabase service_role key referenced in client-reachable code
+app/dashboard/page.tsx:7   [HIGH]      next-public-server-secret                     Server-only secret exposed through a NEXT_PUBLIC_ variable
+5 issue(s) found — 2 critical, 3 high
 ```
 
-```
-app/dashboard/page.tsx
-  [CRITICAL] supabase-service-role-key-in-client-code:5  Supabase service_role key referenced in client-reachable code
-    Why: The Supabase service_role key bypasses every Row Level Security
-    policy in your database. If it ships to the browser, anyone can open
-    devtools and read or write any row in any table.
-    Fix: Move this into a Server Action or Route Handler with no "use client"
-    at the top, and read the key from a non-NEXT_PUBLIC_ env var.
-```
-
-```tsx
-// app/dashboard/actions.ts  (no "use client" — runs on the server only)
-"use server";
-
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY  // ✅ never bundled to the client
-);
-```
+Drop `--short` and every finding also prints a **why** (what an attacker gains)
+and a **fix** (the exact code or setting to change), so the output can be pasted
+into a PR review or handed to whoever wrote the code.
 
 ## Install
 
@@ -59,50 +41,55 @@ curl -fsSL https://raw.githubusercontent.com/Selahattinozdmr/vibecheck/main/inst
 ```
 
 ```bash
-brew install vibecheck/tap/vibecheck   # coming soon
-```
-
-```bash
 go install github.com/Selahattinozdmr/vibecheck/cmd/vibecheck@latest
 ```
 
-## Quickstart
+Prebuilt binaries for macOS and Linux (amd64/arm64) are on the
+[releases page](https://github.com/Selahattinozdmr/vibecheck/releases), with a
+`checksums.txt` the installer verifies.
+
+## Usage
 
 ```bash
-vibecheck scan .
+vibecheck scan .                          # everything
+vibecheck scan . --short                  # one line per finding
+vibecheck scan . --severity high          # only high and critical
+vibecheck scan . --only secrets,auth      # just these control groups
+vibecheck scan . --skip debug,upload      # everything else
+vibecheck scan . --format json            # for scripting
+vibecheck scan . --format sarif -o out.sarif   # for GitHub Code Scanning
+vibecheck rules list                      # the full rule table
+vibecheck scan . --fail-on never          # never exit non-zero (CI uploads SARIF)
 ```
 
-```bash
-vibecheck scan . --format sarif > results.sarif   # for GitHub Code Scanning
-vibecheck scan . --format json                    # for scripting
-vibecheck scan . --severity high                  # only high/critical
-vibecheck scan . --skip deps                      # fully offline, no OSV.dev query
-vibecheck scan . --only secrets,auth              # just these control groups
-```
-
-Exit code is non-zero if any finding is reported — plug it straight into CI.
+Exit codes: `0` clean (or below `--fail-on`), `1` findings crossed the
+threshold, `2` the scan itself failed. `--fail-on` defaults to `any`, so
+`vibecheck scan .` in a script is a usable pre-commit gate.
 
 ## What it checks
 
-| # | Control group | Severity range |
-|---|---|---|
-| 1 | Secret scanning (OpenAI, Anthropic, Stripe, AWS, GCP, Azure, Supabase, Firebase, Twilio, SendGrid, Mailgun, Cloudinary, GitHub, npm, Docker, Slack, JWT/private keys, generic high-entropy strings, committed `.env` files, DB connection strings) | critical–medium |
-| 2 | Supabase/Firebase service-role key shipped to client code | critical |
-| 3 | API routes / Server Actions that write to the DB with no auth check | high |
-| 4 | CORS misconfiguration (`Access-Control-Allow-Origin: *` + credentials) | high |
-| 5 | Debug/admin surface left exposed (Django `DEBUG=True`, unguarded `/api/debug`, open GraphQL introspection, source maps in prod) | high–medium |
-| 6 | Known-vulnerable dependencies (via [OSV.dev](https://osv.dev), high/critical only) | high–critical |
-| 7 | Weak or default secrets (`"changeme"`, short JWT/session secrets) | high–medium |
-| 8 | Unrestricted file upload (no MIME/size checks) | medium |
+41 rules across 7 control groups. The full table, with every rule's severity
+and what it matches, is in [RULES.md](RULES.md).
 
-Every finding explains **why it matters** and **how to fix it** in plain
-language — no security jargon assumed.
+| # | Control group | Rules | Examples |
+|---|---|---|---|
+| 1 | **secrets** | 20 | OpenAI/Anthropic/Stripe/AWS/GCP/GitHub/npm/Slack/SendGrid/Twilio keys, private keys, committed `.env` files, DB URLs with a plaintext password, generic high-entropy values |
+| 2 | **supabase-firebase** | 5 | `service_role` in `"use client"` code, `sb_secret_` literals, `NEXT_PUBLIC_*SERVICE_ROLE`, `allow read, write: if true` in Firestore/Storage rules |
+| 3 | **auth** | 3 | a Next.js/Express write route in a file with no auth call, `jwt.decode()` without `jwt.verify()` |
+| 4 | **cors** | 3 | wildcard or reflected origin with `credentials: true`, `Access-Control-Allow-Origin: *` |
+| 5 | **debug** | 5 | `DEBUG = True`, `app.run(debug=True)`, shipped source maps, GraphQL introspection, committed `/api/debug` routes |
+| 6 | **weak-secret** | 3 | placeholder secrets, JWT secrets under 16 bytes, default admin credentials |
+| 7 | **upload** | 2 | `multer` with no `limits`, upload handlers with no MIME check |
 
-## Output formats
+Two design rules keep the noise down:
 
-- **terminal** (default) — colored, grouped by file
-- **json** — for scripting and custom tooling
-- **sarif** — for [GitHub Code Scanning](https://docs.github.com/en/code-security/code-scanning)
+- **Provider formats, not guesses.** Most secrets rules match a format the
+  provider documents, so a hit is close to a true positive. Only the
+  entropy-scored rule trades precision for coverage.
+- **Context-aware regexes.** `require_any` / `require_none` let a rule fire
+  only when the surrounding file looks a certain way — e.g. a `service_role`
+  mention only counts if the same file is client-reachable. See
+  [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## GitHub Action
 
@@ -113,7 +100,6 @@ on: [pull_request]
 permissions:
   contents: read
   security-events: write
-  pull-requests: write
 jobs:
   scan:
     runs-on: ubuntu-latest
@@ -122,43 +108,74 @@ jobs:
       - uses: Selahattinozdmr/vibecheck/action@v1
 ```
 
-Three lines, and every PR gets a SARIF upload to the Security tab plus a
-summarized comment. See [action/README.md](action/README.md) for options.
+Findings land in **Security → Code scanning**, grouped by rule with the `why`
+and `fix` text attached. `fail-on: high` turns it into a merge gate once the
+baseline is clean. See [action/README.md](action/README.md) for every input.
+
+## Output formats
+
+- **terminal** (default) — coloured, grouped by file, with why/fix; `--short`
+  for one line per finding
+- **json** — for scripting and custom tooling
+- **sarif** — for [GitHub Code Scanning](https://docs.github.com/en/code-security/code-scanning)
 
 ## How it works
 
-- Rules live in YAML (`/rules/*.yaml`) — see
-  [CONTRIBUTING.md](CONTRIBUTING.md) for the schema.
-- The engine supports plain regex, regex + Shannon-entropy scoring, "this
-  file shouldn't exist" path checks, and hand-written Go analyzers for
-  findings that need more context than a single regex (missing auth checks,
-  CORS config reconciliation).
-- Nothing here makes a network call to your application, runs an exploit, or
-  spins up a sandbox. The one exception is a read-only query to OSV.dev for
-  dependency CVEs (`--skip deps` to disable even that).
+Rules live in YAML (`rules/*.yaml`) and are compiled into the binary at build
+time. The engine supports four rule kinds:
+
+| Kind | What it does |
+|---|---|
+| `regex` | Match a Go (RE2) pattern against file content, with optional `require_any`/`require_none` context checks |
+| `entropy` | Match first, then score Shannon entropy of the captured value — for secrets with no fixed format |
+| `path` | Flag a file purely by name (`**/.env`, `**/*service-account*.json`) |
+| `structural` | Hand-written Go analyzers for checks that need more than one file (see `internal/rules/analyzer.go`) |
+
+Everything runs locally. The scanner reads files, applies rules, prints
+findings. It does not resolve packages, query vulnerability databases, or
+contact your application — which means it is safe to run on a laptop with no
+network, in a pre-commit hook, and on code you do not trust to execute.
+
+## Limitations
+
+vibecheck is a linter, not a penetration test. It will not find:
+
+- logic flaws (IDOR, privilege escalation) that need to understand your data model
+- injection in code that builds SQL/HTML dynamically across files
+- anything that only appears at runtime (misconfigured buckets, leaked env vars
+  in a hosting dashboard)
+- dependency CVEs — planned, not implemented (`internal/rules` has no OSV client yet)
+
+A clean scan means "none of these 41 mistakes are present", not "this app is
+secure".
 
 ## Roadmap
 
 - [x] Rule engine, CLI, terminal/JSON/SARIF output
-- [ ] Control group 1: full secret provider list
-- [ ] Control group 2: Supabase/Firebase service-role detection (structural analyzer for cross-file re-exports)
-- [ ] Control group 3: missing auth check heuristics (Next.js, Express, Django, Flask)
-- [ ] Control group 4: CORS misconfiguration
-- [ ] Control group 5: debug/admin exposure
-- [ ] Control group 6: OSV.dev dependency scanning
-- [ ] Control group 7: weak/default secrets
-- [ ] Control group 8: unrestricted file upload
-- [ ] GitHub Action + PR comment bot
-- [ ] Opt-in anonymous telemetry (scan ran + finding count + which control groups triggered — never file contents or secret values)
+- [x] Control group 1: provider secrets, private keys, committed `.env`, DB URLs
+- [x] Control group 2: Supabase/Firebase key exposure and open rules files
+- [x] Control group 3: write routes with no auth call, unverified JWTs
+- [x] Control group 4: CORS misconfiguration
+- [x] Control group 5: debug/admin surface
+- [x] Control group 7: weak and default secrets
+- [x] Control group 8: unrestricted upload
+- [x] GitHub Action with SARIF upload
+- [ ] Control group 6: dependency CVEs via [OSV.dev](https://osv.dev) (opt-in, needs network)
+- [ ] Structural analyzer for a `service_role` key re-exported into a client component from another file
+- [ ] `--baseline` to fail only on findings a PR introduces
+- [ ] Inline PR comments, not just a SARIF upload
 
-**Not planned:** dynamic scanning, live network requests to your app, exploit
-execution, or sandbox/container orchestration. If you need that, this isn't
-the tool (yet) — see [CONTRIBUTING.md](CONTRIBUTING.md) for scope rationale.
+**Not planned:** dynamic scanning, sending requests to your app, exploit
+execution, or running untrusted code in a sandbox. If you need that, this is
+the wrong tool on purpose.
 
 ## Contributing
 
-New rules are the easiest way to contribute — most are a YAML entry, no Go
-required. See [CONTRIBUTING.md](CONTRIBUTING.md).
+New rules are the easiest way to contribute: most are a single YAML entry, no
+Go required. See [CONTRIBUTING.md](CONTRIBUTING.md) for the schema and
+[RULES.md](RULES.md) for what already exists. Run `go test ./...` before
+sending a PR — the suite compiles every shipped rule and scans a fixture
+project.
 
 ## License
 

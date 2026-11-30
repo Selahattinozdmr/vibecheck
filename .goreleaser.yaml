@@ -1,0 +1,74 @@
+# goreleaser configuration for vibecheck.
+# Docs: https://goreleaser.com
+#
+# Triggered by .github/workflows/release.yml on a v* tag. Produces static
+# binaries for darwin/linux on amd64/arm64, a checksums.txt that install.sh
+# verifies, and a GitHub release.
+version: 2
+
+project_name: vibecheck
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: vibecheck
+    main: ./cmd/vibecheck
+    binary: vibecheck
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X github.com/Selahattinozdmr/vibecheck/internal/version.Version=v{{ .Version }}
+
+archives:
+  - id: default
+    formats:
+      - tar.gz
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    files:
+      - README.md
+      - LICENSE
+      - RULES.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+changelog:
+  sort: asc
+  use: github
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+      - "^ci:"
+  groups:
+    - title: "Rules"
+      regexp: '^.*?feat\(rules?\):.*$'
+      order: 0
+    - title: "Fixes"
+      regexp: '^.*?fix.*$'
+      order: 1
+    - title: "Other changes"
+      order: 999
+
+release:
+  draft: false
+  prerelease: auto
+  name_template: "v{{ .Version }}"
+  footer: |
+    **Install:** `curl -fsSL https://raw.githubusercontent.com/Selahattinozdmr/vibecheck/main/install.sh | sh`
+    **Or:** `go install github.com/Selahattinozdmr/vibecheck/cmd/vibecheck@v{{ .Version }}`

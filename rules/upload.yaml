@@ -1,0 +1,72 @@
+# Control group 8: unrestricted file upload.
+#
+# Upload handlers are the most common way an app gets a shell: an
+# unauthenticated or unrestricted upload lets an attacker drop a `.html` for
+# stored XSS, a huge file for a denial of service, or a script into a
+# directory that is later executed. These two rules look for the handler that
+# forgot `limits` or a MIME/type check.
+version: 1
+rules:
+  - id: multer-without-limits
+    description: "multer configured with no file size limit"
+    category: upload
+    severity: medium
+    type: regex
+    regex: '\bmulter\s*\('
+    require_none:
+      - '\blimits\s*:'
+      - 'fileSize\s*:'
+    paths:
+      include:
+        - "**/*.js"
+        - "**/*.ts"
+        - "**/*.mjs"
+      exclude:
+        - "**/node_modules/**"
+        - "**/*.test.*"
+        - "**/*.spec.*"
+    why: >
+      Without `limits.fileSize`, multer buffers the whole request in memory.
+      A single request with a 5 GB body is enough to OOM the process, and
+      nobody has to authenticate to send it.
+    fix: >
+      Add limits explicitly:
+      `multer({ limits: { fileSize: 5 * 1024 * 1024, files: 1 } })`.
+      Enforce the same limit at your reverse proxy so oversized bodies are
+      rejected before they reach Node.
+    references:
+      - https://expressjs.com/en/resources/middleware/multer.html
+
+  - id: upload-handler-without-type-check
+    description: "Upload handler with no MIME/type validation nearby"
+    category: upload
+    severity: medium
+    type: regex
+    regex: '\.\s*(?:single|array|fields)\s*\(\s*[''"]'
+    require_none:
+      - '(?i)fileFilter'
+      - '(?i)allowedMimeTypes'
+      - '(?i)mimetype\s*==='
+      - '(?i)content-type\s*==='
+      - '(?i)acceptedTypes'
+    paths:
+      include:
+        - "**/*.js"
+        - "**/*.ts"
+        - "**/*.mjs"
+      exclude:
+        - "**/node_modules/**"
+        - "**/*.test.*"
+        - "**/*.spec.*"
+    why: >
+      This file accepts an uploaded file but never checks its type. The
+      browser-reported filename or extension is attacker-controlled, so
+      `avatar.png.html` or a `.svg` with inline script can land in a public
+      directory and run in your users' browsers.
+    fix: >
+      Validate the real content type server-side with `fileFilter` (or magic
+      bytes), allowlist a small set (image/png, image/jpeg), rename the file
+      to a random id, and serve uploads from a separate domain or with
+      `Content-Disposition: attachment`.
+    references:
+      - https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
