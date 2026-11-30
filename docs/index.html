@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vibecheck — security scanner for vibe-coded apps</title>
+<meta name="description" content="A static, offline security scanner for apps built with AI coding tools. 41 rules, no network, SARIF output.">
+<style>
+  :root {
+    --bg: #0c0d10;
+    --panel: #14161b;
+    --line: #24272f;
+    --text: #e8eaee;
+    --muted: #9aa1ad;
+    --accent: #b78bff;
+    --critical: #ff6b6b;
+    --high: #ffa94d;
+    --ok: #63e6be;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.65 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 72px 24px 96px; }
+  .eyebrow {
+    font: 600 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: .14em; text-transform: uppercase; color: var(--accent);
+  }
+  h1 { font-size: 44px; line-height: 1.1; letter-spacing: -.02em; margin: 16px 0 20px; }
+  h1 code { font-size: .9em; }
+  .lede { font-size: 19px; color: var(--muted); margin: 0 0 32px; }
+  .lede strong { color: var(--text); font-weight: 600; }
+  pre {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 18px 20px; overflow-x: auto; font-size: 13.5px; line-height: 1.75;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .prompt { color: var(--muted); }
+  .crit { color: var(--critical); }
+  .high { color: var(--high); }
+  .ok { color: var(--ok); }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin: 40px 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 15px; letter-spacing: .01em; }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; }
+  h2 { font-size: 22px; margin: 48px 0 14px; letter-spacing: -.01em; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul { padding-left: 20px; color: var(--muted); }
+  li { margin: 6px 0; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92em; }
+  .links { display: flex; gap: 22px; flex-wrap: wrap; margin-top: 40px; font-size: 15px; }
+  footer { color: #6b7280; font-size: 13px; margin-top: 64px; border-top: 1px solid var(--line); padding-top: 20px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="eyebrow">static · offline · 41 rules</div>
+  <h1><code>vibecheck</code> — catch what AI shipped</h1>
+  <p class="lede">
+    A single binary that reads your source and reports the security mistakes
+    AI coding tools keep producing: <strong>database keys in client bundles</strong>,
+    <strong>write routes with no auth check</strong>, <strong>open CORS</strong>,
+    <strong>debug mode in production</strong>. No network calls, no containers,
+    no exploit code.
+  </p>
+
+<pre><span class="prompt">$</span> vibecheck scan . --short
+.env:1                     <span class="crit">[CRITICAL]</span>  stripe-live-secret-key                    Stripe live secret key found in source
+.env:1                     <span class="high">[HIGH]</span>      committed-env-file                        A .env file is tracked in the repo
+app/api/orders/route.ts:1  <span class="high">[HIGH]</span>      nextjs-route-no-auth-check                Next.js route handler writes data with no auth check
+app/dashboard/page.tsx:7   <span class="crit">[CRITICAL]</span>  supabase-service-role-key-in-client-code  Supabase service_role key in client-reachable code
+<span class="prompt">5 issue(s) found — 2 critical, 3 high</span></pre>
+
+  <div class="grid">
+    <div class="card">
+      <h3>Offline by design</h3>
+      <p>Reads files, applies embedded rules, prints findings. Nothing leaves the machine — no telemetry, no scanning of your running app.</p>
+    </div>
+    <div class="card">
+      <h3>Plain language</h3>
+      <p>Every finding prints what an attacker gains and the exact change to make, because the author usually isn't a security engineer.</p>
+    </div>
+    <div class="card">
+      <h3>Fits CI</h3>
+      <p>SARIF output for GitHub code scanning, a composite action, and <code>--fail-on</code> to turn it into a merge gate.</p>
+    </div>
+  </div>
+
+  <h2>Install</h2>
+<pre><span class="prompt">$</span> curl -fsSL https://raw.githubusercontent.com/Selahattinozdmr/vibecheck/main/install.sh | sh
+<span class="prompt">$</span> go install github.com/Selahattinozdmr/vibecheck/cmd/vibecheck@latest</pre>
+
+  <h2>What it looks for</h2>
+  <ul>
+    <li><strong>secrets</strong> — 20 provider formats (LLM, payments, cloud, VCS, npm, messaging), private keys, committed <code>.env</code> files, database URLs with a plaintext password</li>
+    <li><strong>supabase-firebase</strong> — server-only keys in client code, open Firestore/Storage rules</li>
+    <li><strong>auth</strong> — write endpoints defined in a file that never checks a session, unverified JWTs</li>
+    <li><strong>cors</strong> — wildcard or reflected origin with credentials enabled</li>
+    <li><strong>debug</strong> — framework debug mode, shipped source maps, GraphQL introspection, committed debug routes</li>
+    <li><strong>weak-secret / upload</strong> — placeholders and default credentials, <code>multer</code> with no limits</li>
+  </ul>
+
+  <p>
+    A clean scan means "none of these 41 mistakes are present", not "this app is
+    secure" — it is a linter, not a penetration test. The
+    <a href="https://github.com/Selahattinozdmr/vibecheck/blob/master/RULES.md">full rule table</a>
+    lists every check and its severity.
+  </p>
+
+  <div class="links">
+    <a href="https://github.com/Selahattinozdmr/vibecheck">GitHub</a>
+    <a href="https://github.com/Selahattinozdmr/vibecheck/releases">Releases</a>
+    <a href="https://github.com/Selahattinozdmr/vibecheck/blob/master/RULES.md">Rules</a>
+    <a href="https://github.com/Selahattinozdmr/vibecheck/blob/master/CONTRIBUTING.md">Contribute a rule</a>
+  </div>
+
+  <footer>MIT licensed. Built because the same handful of bugs kept shipping.</footer>
+</div>
+</body>
+</html>
