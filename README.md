@@ -91,6 +91,33 @@ Two design rules keep the noise down:
   mention only counts if the same file is client-reachable. See
   [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Pre-commit hook
+
+vibecheck exits non-zero when it finds something, so it works as a hook without
+any wrapper script:
+
+```sh
+# .git/hooks/pre-commit  (chmod +x)
+#!/bin/sh
+vibecheck scan . --short
+```
+
+With the [pre-commit](https://pre-commit.com) framework:
+
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: https://github.com/Selahattinozdmr/vibecheck
+    rev: v1.0.2
+    hooks:
+      - id: vibecheck
+```
+
+Two things to know: it scans the whole project rather than just the staged
+files (fine up to a few thousand files, a `--staged` mode is on the roadmap), and
+hooks can be skipped with `--no-verify`. Treat the hook as fast feedback and the
+CI action as the actual gate.
+
 ## GitHub Action
 
 ```yaml
