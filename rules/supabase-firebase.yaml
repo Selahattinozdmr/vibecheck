@@ -97,7 +97,7 @@ rules:
     category: supabase-firebase
     severity: critical
     type: regex
-    regex: '(?m)allow\s+(?:read|write|read\s*,\s*write|write\s*,\s*read)\s*:\s*if\s+true\b'
+    regex: '(?m)allow\s+(?:read|write|read\s*,\s*write|write\s*,\s*read)\s*:\s*if\s*\(?\s*true\s*\)?'
     paths:
       include:
         - "**/firestore.rules"
@@ -117,7 +117,7 @@ rules:
     category: supabase-firebase
     severity: critical
     type: regex
-    regex: '(?m)allow\s+(?:read|write|read\s*,\s*write|write\s*,\s*read)\s*:\s*if\s+true\b'
+    regex: '(?m)allow\s+(?:read|write|read\s*,\s*write|write\s*,\s*read)\s*:\s*if\s*\(?\s*true\s*\)?'
     paths:
       include:
         - "**/storage.rules"

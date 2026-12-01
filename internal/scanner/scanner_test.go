@@ -60,6 +60,16 @@ const supabase = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY);
 		// debug route committed
 		"app/api/debug/env/route.ts": `export async function GET() { return Response.json(process.env); }
 `,
+		// Firebase rules wide open, in the parenthesised spelling
+		"firestore.rules": `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /orders/{orderId} {
+      allow read, write: if (true);
+    }
+  }
+}
+`,
 		// a clean file that must not produce findings
 		"lib/util.ts": `export const add = (a: number, b: number) => a + b;
 `,
@@ -78,6 +88,7 @@ const supabase = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY);
 	want := []string{
 		"committed-env-file",
 		"debug-route-committed",
+		"firestore-rules-open",
 		"nextjs-production-source-maps",
 		"nextjs-route-no-auth-check",
 		"stripe-live-secret-key",
