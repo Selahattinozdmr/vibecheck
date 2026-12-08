@@ -207,3 +207,5 @@ project.
 ## License
 
 [MIT](LICENSE)
+
+Built by [Ozdex](https://ozdex.dev/?utm_source=github&utm_medium=readme).
